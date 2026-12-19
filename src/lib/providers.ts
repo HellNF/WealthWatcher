@@ -19,17 +19,17 @@ export const PROVIDERS: BankProvider[] = [
   { id: 'paypal',         name: 'PayPal',                     defaultKind: 'bank',   parser: null },
   { id: 'revolut',        name: 'Revolut',                    defaultKind: 'both',   parser: 'revolut_csv' },
   { id: 'n26',            name: 'N26',                        defaultKind: 'bank',   parser: null },
-  { id: 'trade_republic', name: 'Trade Republic',             defaultKind: 'both',   parser: null },
+  { id: 'trade_republic', name: 'Trade Republic',             defaultKind: 'both',   parser: 'trade_csv' },
   { id: 'fineco',         name: 'Fineco',                     defaultKind: 'both',   parser: null },
   { id: 'unicredit',      name: 'UniCredit',                  defaultKind: 'bank',   parser: null },
-  { id: 'bancoposta',     name: 'BancoPosta / Poste Italiane', defaultKind: 'bank',  parser: null },
+  { id: 'bancoposta',     name: 'BancoPosta',                 defaultKind: 'bank',   parser: 'poste_xlsx' },
   { id: 'ing',            name: 'ING',                        defaultKind: 'bank',   parser: null },
   { id: 'bper',           name: 'BPER Banca',                 defaultKind: 'bank',   parser: null },
   { id: 'credit_agricole', name: 'Crédit Agricole',           defaultKind: 'bank',   parser: null },
   { id: 'mediolanum',     name: 'Banca Mediolanum',           defaultKind: 'both',   parser: null },
   { id: 'hype',           name: 'Hype',                       defaultKind: 'bank',   parser: null },
   { id: 'widiba',         name: 'Widiba',                     defaultKind: 'both',   parser: null },
-  { id: 'directa',       name: 'Directa SIM',                defaultKind: 'broker', parser: null },
+  { id: 'directa',        name: 'Directa SIM',                defaultKind: 'broker', parser: 'directa_csv' },
 ]
 
 export function getProvider(id: string | null | undefined): BankProvider | undefined {
