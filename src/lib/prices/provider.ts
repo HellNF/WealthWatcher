@@ -3,7 +3,7 @@
 // is not found, getQuote returns null (never throws — callers show "stale").
 
 export interface Quote {
-  kind?: 'quote' | 'close'
+  kind?: 'quote' | 'close' | 'manual'
   source?: string   // provider that actually supplied the observation
   price:    string   // decimal string in the instrument's currency
   currency: string   // ISO-4217 code returned by the provider
