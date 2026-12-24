@@ -12,7 +12,7 @@ import { useReducedMotion } from '@/components/ui/useReducedMotion'
 import { Info } from 'lucide-react'
 import NumberFlow from '@number-flow/react'
 import { useChartTheme } from '@/components/charts/chartTheme'
-import { Badge, Eyebrow, HeroShell, HeroFigure } from '@/components/ui'
+import { Badge, Eyebrow, HeroShell, HeroFigure, Input } from '@/components/ui'
 import { cn } from '@/lib/cn'
 
 export interface NetWorthPoint {
@@ -48,6 +48,7 @@ const RANGES = [
   { id: '6M',  label: '6M',    days: 182,      phrase: 'negli ultimi 6 mesi' },
   { id: '1A',  label: '1A',    days: 365,      phrase: 'nell’ultimo anno' },
   { id: 'ALL', label: 'Tutto', days: Infinity, phrase: 'dall’inizio' },
+  { id: 'CUSTOM', label: 'Personalizzato', days: NaN, phrase: '' },
 ] as const
 type RangeId = (typeof RANGES)[number]['id']
 
@@ -77,8 +78,11 @@ export default function NetWorthHero({ points, stale, refresh, headerAction, asi
   const reduceMotion = useReducedMotion()
   const groupId = useId()
 
-  const [range, setRange] = useState<RangeId>('ALL')
+  const [range, setRange] = useState<RangeId>('1A')
   const [scrub, setScrub] = useState<number | null>(null)
+  // Custom range bounds (ISO yyyy-mm-dd), set when the user picks "Personalizzato".
+  const [customFrom, setCustomFrom] = useState('')
+  const [customTo, setCustomTo]     = useState('')
 
   // Due serie sullo stesso asse: `estimated` (ricostruita, tratteggiata) e
   // `observed` (snapshot veri). Il primo snapshot porta anche il valore stimato
@@ -98,12 +102,20 @@ export default function NetWorthHero({ points, stale, refresh, headerAction, asi
   // anche l'ultima precedente: è la base onesta su cui misurare la variazione.
   const data = useMemo(() => {
     if (!latest) return []
+    if (range === 'CUSTOM') {
+      const from = customFrom ? toTime(customFrom) : -Infinity
+      const to   = customTo   ? toTime(customTo)   : Infinity
+      const firstIn = all.findIndex((p) => p.t >= from)
+      if (firstIn === -1) return []
+      const start = Math.max(0, firstIn - (all[firstIn].t === from ? 0 : 1))
+      return all.slice(start).filter((p, i) => i === 0 || p.t <= to)
+    }
     const days = RANGES.find((r) => r.id === range)!.days
     if (days === Infinity) return all
     const from = latest.t - days * DAY_MS
     const firstIn = all.findIndex((p) => p.t >= from)
     return all.slice(Math.max(0, firstIn - (all[firstIn]?.t === from ? 0 : 1)))
-  }, [all, latest, range])
+  }, [all, latest, range, customFrom, customTo])
 
   if (!latest) {
     return (
@@ -114,9 +126,12 @@ export default function NetWorthHero({ points, stale, refresh, headerAction, asi
     )
   }
 
-  const base    = data[0]
+  // A custom range may contain no points: fall back to the latest value, without a chart.
+  const base    = data[0] ?? latest
+  const end     = data.at(-1) ?? latest
   const active  = scrub !== null && data[scrub] ? data[scrub] : null
-  const shown   = active ?? latest
+  // With a custom range ending in the past, the headline shows the value at the end of the range.
+  const shown   = active ?? (range === 'CUSTOM' ? end : latest)
   const delta   = shown.value - base.value
   const pct     = base.value > 0 ? (delta / base.value) * 100 : null
   const hasChart = data.length >= 2
@@ -124,14 +139,24 @@ export default function NetWorthHero({ points, stale, refresh, headerAction, asi
   const atBase = active !== null && active.t === base.t
   const rangeMeta = RANGES.find((r) => r.id === range)!
 
+  // Dates shown in the range inputs: the custom bounds, or the span of the selected button.
+  const isoDay    = (t: number) => new Date(t).toISOString().slice(0, 10)
+  const firstIso  = isoDay(all[0].t)
+  const latestIso = isoDay(latest.t)
+  const presetFromIso = rangeMeta.days === Infinity || Number.isNaN(rangeMeta.days)
+    ? firstIso
+    : isoDay(Math.max(all[0].t, latest.t - rangeMeta.days * DAY_MS))
+  const shownFrom = range === 'CUSTOM' ? customFrom : presetFromIso
+  const shownTo   = range === 'CUSTOM' ? customTo   : latestIso
+
   const first = base.t
-  const last  = data[data.length - 1].t
+  const last  = end.t
   const X_TICKS = 5
   const xTicks = last - first < DAY_MS * X_TICKS
     ? data.map((d) => d.t)
     : Array.from({ length: X_TICKS }, (_, i) => first + ((last - first) * i) / (X_TICKS - 1))
 
-  const values = data.map((d) => d.value)
+  const values = (data.length ? data : [latest]).map((d) => d.value)
   const yMax = Math.max(...values)
   const yMin = Math.min(...values)
   // Con "Tutto" l'asse parte da zero (la scala intera è il messaggio); sui
@@ -182,8 +207,10 @@ export default function NetWorthHero({ points, stale, refresh, headerAction, asi
                 {atBase
                   ? fmtDay(base.t, true)
                   : active
-                    ? `dal ${fmtDay(base.t)} al ${fmtDay(active.t, true)}`
-                    : data.length >= 2 ? rangeMeta.phrase : null}
+                    ? fmtDay(active.t, true)
+                    : data.length >= 2
+                      ? (range === 'CUSTOM' ? `dal ${fmtDay(base.t)} al ${fmtDay(end.t, true)}` : rangeMeta.phrase)
+                      : null}
               </span>
               <span aria-hidden className="text-(--faint)">·</span>
               <span className={cn('inline-flex items-center gap-1.5', stale && 'text-(--warning-text)')}>
@@ -198,13 +225,43 @@ export default function NetWorthHero({ points, stale, refresh, headerAction, asi
           </div>
 
           {all.length >= 2 && (
-              <div className="shrink-0">
+              // Dates sit left of the buttons so the buttons never move. They always show the
+              // active range; editing either date switches to a custom range (no button selected).
+              <div className="shrink-0 flex items-center gap-2 flex-wrap justify-end">
+                <div className="flex items-center gap-1.5 text-xs text-(--muted)">
+                  <label htmlFor={`${groupId}-from`}>Dal</label>
+                  <Input
+                    id={`${groupId}-from`}
+                    type="date"
+                    value={shownFrom}
+                    min={firstIso}
+                    max={shownTo}
+                    onChange={(e) => {
+                      if (!e.target.value) return
+                      setCustomFrom(e.target.value); setCustomTo(shownTo); setRange('CUSTOM'); setScrub(null)
+                    }}
+                    className="h-7 w-32 text-xs"
+                  />
+                  <label htmlFor={`${groupId}-to`}>al</label>
+                  <Input
+                    id={`${groupId}-to`}
+                    type="date"
+                    value={shownTo}
+                    min={shownFrom}
+                    max={latestIso}
+                    onChange={(e) => {
+                      if (!e.target.value) return
+                      setCustomFrom(shownFrom); setCustomTo(e.target.value); setRange('CUSTOM'); setScrub(null)
+                    }}
+                    className="h-7 w-32 text-xs"
+                  />
+                </div>
                 <Segmented
                   label="Periodo del grafico"
                   size="sm"
                   value={range}
                   onChange={(r) => { setRange(r); setScrub(null) }}
-                  options={RANGES.map((r) => ({ value: r.id, label: r.label }))}
+                  options={RANGES.filter((r) => r.id !== 'CUSTOM').map((r) => ({ value: r.id, label: r.label }))}
                 />
               </div>
             )}

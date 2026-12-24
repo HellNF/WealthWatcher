@@ -5,9 +5,10 @@ import { redirect } from 'next/navigation'
 import { requireUser } from '@/lib/dal'
 import { getPortfolioForUser, updatePortfolio, deletePortfolio } from '@/lib/portfolios'
 import { backfillPortfolioHistory, type BackfillResult } from '@/lib/prices/backfill'
-import { getOrCreateInstrument, updateInstrumentKidFields } from '@/lib/instruments'
-import { insertTxn, deleteTxn, updateTxn } from '@/lib/investmentTxns'
+import { getOrCreateInstrument, updateInstrumentKidFields, getInstrument } from '@/lib/instruments'
+import { insertTxn, deleteTxn, updateTxn, listTxns } from '@/lib/investmentTxns'
 import { refreshPortfolioPrices } from '@/lib/prices'
+import { setManualPrice } from '@/lib/prices/manual'
 import { lookupIsin, type IsinResult } from '@/lib/isin'
 import { getInstrumentDetails, getHistoricalPrices, type InstrumentDetails, type PricePoint } from '@/lib/prices/yahoo'
 import { searchCoins, type CoinSearchResult } from '@/lib/prices/coingecko'
@@ -115,11 +116,64 @@ export async function addTxnAction(
       currency:      d.currency,
       note:          d.note ?? null,
     })
+
+    // Manual-price instruments have no provider: the trade price becomes the
+    // current valuation, unless a more recent price is already stored.
+    if (instrument.price_source === 'manual' && (d.type === 'buy' || d.type === 'sell') && d.unit_price) {
+      setManualPrice(instrument.id, d.unit_price, dateToEpoch(d.trade_date), { onlyIfNewer: true })
+    }
   } catch (err) {
     return { error: err instanceof Error ? err.message : 'Errore durante il salvataggio' }
   }
 
   // Ricalcola snapshot così la dashboard riflette subito il nuovo patrimonio.
+  await refreshNetWorth(user.id)
+  revalidatePath('/dashboard')
+  revalidatePath(`/dashboard/portfolios/${portfolioId}`)
+  return undefined
+}
+
+function dateToEpoch(isoDate: string): number {
+  return Math.floor(Date.parse(`${isoDate}T00:00:00Z`) / 1000)
+}
+
+const manualPriceSchema = z.object({
+  price: z.string().trim().transform((v) => v.replace(',', '.'))
+    .refine((v) => Number.isFinite(Number(v)) && Number(v) > 0, 'Prezzo non valido'),
+  date:  z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data non valida (YYYY-MM-DD)'),
+})
+
+// Set the current price of a manual-price instrument held in this portfolio.
+export async function setManualPriceAction(
+  portfolioId:  number,
+  instrumentId: number,
+  _prev:        ActionState,
+  formData:     FormData,
+): Promise<ActionState> {
+  const user = await requireUser()
+  const parsed = manualPriceSchema.safeParse({ price: formData.get('price'), date: formData.get('date') })
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Dati non validi' }
+
+  // Ownership: the instrument must appear in the user's transactions for this portfolio.
+  if (!listTxns(user.id, portfolioId).some((t) => t.instrument_id === instrumentId)) {
+    return { error: 'Strumento non trovato nel portafoglio' }
+  }
+  const instrument = getInstrument(instrumentId)
+  if (!instrument || instrument.price_source !== 'manual') {
+    return { error: 'Il prezzo si può impostare solo per gli strumenti a prezzo manuale' }
+  }
+  const { price, date } = parsed.data
+  const today = new Date().toISOString().slice(0, 10)
+  if (date > today) return { error: 'La data non può essere nel futuro' }
+  // Today's price is stamped "now" so it isn't flagged as older than 24 hours.
+  const asOf = date === today ? Math.floor(Date.now() / 1000) : dateToEpoch(date)
+
+  try {
+    setManualPrice(instrumentId, price, asOf)
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : 'Errore durante il salvataggio' }
+  }
+
   await refreshNetWorth(user.id)
   revalidatePath('/dashboard')
   revalidatePath(`/dashboard/portfolios/${portfolioId}`)

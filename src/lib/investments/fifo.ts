@@ -63,8 +63,8 @@ export function runFifo(txns: InvestmentTxn[], currency: string): FifoState {
         const qty       = dec(txn.quantity)
         const unitPrice = dec(txn.unit_price)
         const grossCost = toMinor(qty.mul(unitPrice).toFixed(2), currency)
-        lots.push({ remainingQty: qty, costBasisMinor: grossCost })
-        feesMinor += txn.fee_minor   // commissioni tracciate a parte, non nel prezzo di carico
+        // Buy fees are part of the cost basis (same as the tax engine in tax/realized.ts).
+        lots.push({ remainingQty: qty, costBasisMinor: grossCost + txn.fee_minor })
         break
       }
 

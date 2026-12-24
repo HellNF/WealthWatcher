@@ -638,6 +638,9 @@ export default function AddTxnForm({
                 className="font-mono"
               />
               {fetchMsg && <p className="text-xs text-(--warning) mt-1">{fetchMsg}</p>}
+              {instr.price_source === 'manual' && (
+                <p className="text-xs text-(--muted) mt-1">Prezzo manuale: questo prezzo aggiorna anche la valutazione, se più recente.</p>
+              )}
             </Field>
             <Field label="Commissione" htmlFor="txn-fee">
               <Input

@@ -79,7 +79,10 @@ export function getPortfolioPositions(
     existing.totalDividendMinor    += pos.dividendIncomeMinor
     existing.totalFeesMinor        += pos.feesMinor
 
-    if (pos.marketValueMinor !== null && existing.totalMarketMinor !== null) {
+    // Closed positions (quantity 0) are worth 0: they must not null out the total.
+    if (Number(pos.remainingQty) <= 0) {
+      // no contribution to market value
+    } else if (pos.marketValueMinor !== null && existing.totalMarketMinor !== null) {
       existing.totalMarketMinor       += pos.marketValueMinor
       existing.totalUnrealizedPlMinor = (existing.totalUnrealizedPlMinor ?? 0) + (pos.unrealizedPlMinor ?? 0)
     } else {

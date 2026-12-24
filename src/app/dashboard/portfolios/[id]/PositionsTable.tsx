@@ -5,6 +5,7 @@ import { refreshPricesAction } from './actions'
 import { fromMinor } from '@/lib/money'
 import { formatMoney } from '@/lib/format'
 import { PriceQuality } from '@/components/dashboard/PriceQuality'
+import { ManualPriceEditor } from './ManualPriceEditor'
 import { formatDateTimeIt } from '@/lib/formatDate'
 import type { Position } from '@/lib/investments/fifo'
 import {
@@ -124,6 +125,11 @@ export default function PositionsTable({
                       ) : (
                         <Badge variant="warning">stale</Badge>
                       )}
+                      {pos.priceKind === 'manual' && (
+                        <div className="mt-1 flex justify-end">
+                          <ManualPriceEditor portfolioId={portfolioId} instrumentId={pos.instrumentId} currentPrice={pos.lastPrice} />
+                        </div>
+                      )}
                     </Td>
                     <Td numeric>
                       <span className="text-(--ink)">
@@ -186,6 +192,11 @@ export default function PositionsTable({
                         <span className="text-(--faint) ml-1">· {fmtDate(pos.lastPriceAt)}<PriceQuality position={pos} /></span>
                       )}
                     </span>
+                  </DataRow>
+                )}
+                {pos.priceKind === 'manual' && (
+                  <DataRow label="Prezzo manuale">
+                    <ManualPriceEditor portfolioId={portfolioId} instrumentId={pos.instrumentId} currentPrice={pos.lastPrice} />
                   </DataRow>
                 )}
               </div>
